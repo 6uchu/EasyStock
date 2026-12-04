@@ -36,7 +36,7 @@ npm --version
 Copy-Item portfolio-app\portfolio-frontend\.env.example portfolio-app\portfolio-frontend\.env
 ```
 
-기본 설정은 프런트엔드가 로컬 백엔드 `http://localhost:8000/api/v1`에 연결하도록 되어 있습니다. 백엔드 Python 가상환경을 만들고 패키지를 설치합니다.
+기본 설정은 프런트엔드가 로컬 백엔드 `http://127.0.0.1:8001/api/v1`에 연결하도록 되어 있습니다. 백엔드 Python 가상환경을 만들고 패키지를 설치합니다.
 
 ```powershell
 cd portfolio-app\portfolio-backend
@@ -55,7 +55,11 @@ cd ..\..
 기본 주소:
 
 - 앱: <http://localhost:5173>
-- 백엔드 API: <http://localhost:8000/api/v1>
+- 백엔드 API: <http://127.0.0.1:8001/api/v1>
+
+## 데모 데이터로 화면 체험하기
+
+실계좌 키 없이 대시보드와 리밸런싱 계산 화면을 확인하려면 프로젝트 루트의 `EasyStock 테스트.bat`을 실행합니다. 이미 실행 중인 EasyStock 개발 서버가 있으면 재사용하고, 없으면 5173부터 비어 있는 포트에 프런트엔드를 시작해 데모 URL을 엽니다. 화면에는 삼성전자·SK하이닉스 가상 잔고가 표시됩니다. 데모에서 수정한 목표 비중과 예산은 브라우저에만 저장됩니다. 이 모드는 NH API에 연결하지 않으며 주문을 전송하지 않습니다. 데모 종료는 화면의 **데모 종료** 버튼을 누르거나 URL에서 `?demo=1`을 제거하면 됩니다.
 
 ## 나무증권 계좌 연결
 
@@ -79,7 +83,7 @@ cd ..\..
 
 ```powershell
 cd portfolio-app\portfolio-backend
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8001
 ```
 
 프런트엔드:
@@ -103,7 +107,7 @@ npm run dev -- --host 127.0.0.1
 `portfolio-app\portfolio-frontend\.env`가 있는지 확인하고, 다음 설정이 들어 있는지 확인합니다.
 
 ```dotenv
-VITE_API_URL=http://localhost:8000/api/v1
+VITE_API_URL=http://127.0.0.1:8001/api/v1
 ```
 
 환경 파일을 수정했다면 Vite 서버를 종료한 뒤 다시 시작합니다.

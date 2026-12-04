@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Activity, ArrowLeft, Bell, CircleHelp, FlaskConical, LayoutDashboard, Menu, Pencil, Plus, Search, Settings2, Trash2, WalletCards, RotateCw } from 'lucide-react';
+import { Activity, ArrowLeft, Bell, ChevronLeft, CircleHelp, FlaskConical, LayoutDashboard, Menu, Pencil, Plus, Search, Settings2, Trash2, WalletCards, RotateCw } from 'lucide-react';
 import { deleteConnection, getAccounts, getConnections, getPortfolio, lookupInstrument, saveConnection } from './api/portfolio';
 import type { Connection, Portfolio, PortfolioAccount } from './types/portfolio';
 import { money, pct } from './utils/formatters';
@@ -21,7 +21,14 @@ const includedKey = (profileId: string, accountNo: string) => `easystock.include
 const targetsKey = (profileId: string, accountNo: string) => `easystock.targets.${profileId}.${accountNo}`;
 const orderKey = (profileId: string, accountNo: string) => `easystock.order.${profileId}.${accountNo}`;
 const budgetKey = (profileId: string, accountNo: string) => `easystock.budget.${profileId}.${accountNo}`;
+const cashTargetKey = (profileId: string, accountNo: string) => `easystock.cashTarget.${profileId}.${accountNo}`;
 const holdingsKey = (profileId: string, accountNo: string) => `easystock.holdings.${profileId}.${accountNo}`;
+const DEMO_MODE = new URLSearchParams(window.location.search).get('demo') === '1';
+const DEMO_ACCOUNT = '00000000000';
+const demoPortfolio: Portfolio = { currency: 'KRW', cash: 2200000, positions: [
+  { code: '005930', name: '삼성전자', target_weight: 35, quantity: 10, current_price: 70000, average_price: 66000, is_in_portfolio: true, market: 'KR', currency: 'KRW' },
+  { code: '000660', name: 'SK하이닉스', target_weight: 45, quantity: 2, current_price: 180000, average_price: 165000, is_in_portfolio: true, market: 'KR', currency: 'KRW' },
+] };
 const positionKey = (position: Portfolio['positions'][number]) => `${position.market ?? 'KR'}:${position.code}`;
 const loadResearchPortfolios = (): ResearchPortfolio[] => { try { const value = JSON.parse(localStorage.getItem(RESEARCH_PORTFOLIOS_KEY) ?? '[]'); return Array.isArray(value) ? value : []; } catch { return []; } };
 
@@ -31,7 +38,7 @@ export default function App() {
   const [dashboardEntryError, setDashboardEntryError] = useState('');
   const [openingDashboard, setOpeningDashboard] = useState(false);
   const [savingConnection, setSavingConnection] = useState(false);
-  const [profileId, setProfileId] = useState('');
+  const [profileId, setProfileId] = useState(DEMO_MODE ? 'demo' : '');
   const [accounts, setAccounts] = useState<PortfolioAccount[]>([]);
   const [expandedMenu, setExpandedMenu] = useState<'dashboard' | 'lab' | null>(null);
   const [activeSection, setActiveSection] = useState<'dashboard' | 'lab'>('dashboard');
@@ -41,7 +48,7 @@ export default function App() {
   const [editingPortfolioName, setEditingPortfolioName] = useState(false);
   const [portfolioNameDraft, setPortfolioNameDraft] = useState('');
   const [accountsLoadedFor, setAccountsLoadedFor] = useState('');
-  const [selectedAccount, setSelectedAccount] = useState('');
+  const [selectedAccount, setSelectedAccount] = useState(DEMO_MODE ? DEMO_ACCOUNT : '');
   const [portfolio, setPortfolio] = useState<Portfolio | null>(null);
   const [portfolioLoadedFor, setPortfolioLoadedFor] = useState('');
   const [error, setError] = useState('');
@@ -50,10 +57,14 @@ export default function App() {
   const [modal, setModal] = useState(false);
   const [budgetModalOpen, setBudgetModalOpen] = useState(false);
   const [budgetOverride, setBudgetOverride] = useState<number | null>(null);
+  const [cashTarget, setCashTarget] = useState(0);
+  const [orderType, setOrderType] = useState('market');
   const [addStockOpen, setAddStockOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('easystock.sidebarCollapsed') === 'true');
 
   useEffect(() => {
+    if (DEMO_MODE) return;
     getConnections()
       .then(setConnections)
       .catch((reason: Error) => setConnectionError(reason.message));
@@ -224,6 +235,11 @@ export default function App() {
     setAccounts([]);
     setPortfolio(null);
     setError('');
+    if (profileId === 'demo') {
+      setAccounts([{ account_no: DEMO_ACCOUNT, account_type: '01' }]);
+      setAccountsLoadedFor('demo');
+      return () => { cancelled = true; };
+    }
     getAccounts(profileId)
       .then((result) => {
         if (cancelled) return;
@@ -244,6 +260,14 @@ export default function App() {
     let cancelled = false;
     setPortfolio(null);
     setError('');
+    if (profileId === 'demo') {
+      const saved = localStorage.getItem(targetsKey(profileId, selectedAccount));
+      let targets: Record<string, number> = {};
+      try { targets = saved ? JSON.parse(saved) : {}; } catch { targets = {}; }
+      setPortfolio({ ...demoPortfolio, positions: demoPortfolio.positions.map((position) => ({ ...position, target_weight: targets[positionKey(position)] ?? position.target_weight })) });
+      setPortfolioLoadedFor(`${profileId}:${selectedAccount}`);
+      return () => { cancelled = true; };
+    }
     getPortfolio(profileId, selectedAccount)
       .then((result) => {
         if (cancelled) return;
@@ -280,6 +304,12 @@ export default function App() {
   }, [profileId, selectedAccount]);
 
   useEffect(() => {
+    if (!profileId || !selectedAccount) { setCashTarget(0); return; }
+    const parsed = Number(localStorage.getItem(cashTargetKey(profileId, selectedAccount)) ?? (DEMO_MODE ? 20 : 0));
+    setCashTarget(Number.isFinite(parsed) ? Math.max(0, Math.min(100, parsed)) : 0);
+  }, [profileId, selectedAccount]);
+
+  useEffect(() => {
     if (!profileId || !selectedAccount) { setBudgetOverride(null); return; }
     const savedBudget = localStorage.getItem(budgetKey(profileId, selectedAccount));
     const parsed = savedBudget === null ? null : Number(savedBudget);
@@ -294,6 +324,12 @@ export default function App() {
     return { invested, total: invested + cash, profit: invested - cost, returnRate: cost ? (invested - cost) / cost * 100 : 0 };
   }, [portfolio]);
   const budgetAmount = budgetOverride ?? stats.total;
+  const totalWeight = (portfolio?.positions ?? []).filter((position) => position.is_in_portfolio).reduce((sum, position) => sum + position.target_weight, cashTarget);
+  const changeCashTarget = (value: number) => {
+    const next = Math.max(0, Math.min(100, Number.isFinite(value) ? value : 0));
+    setCashTarget(next);
+    localStorage.setItem(cashTargetKey(profileId, selectedAccount), String(next));
+  };
 
   const saveBudget = (amount: number) => {
     localStorage.setItem(budgetKey(profileId, selectedAccount), String(amount));
@@ -408,6 +444,17 @@ export default function App() {
 
   const refreshPortfolio = async (resetManualHoldings = false) => {
     if (!profileId || !selectedAccount || refreshing || resettingHoldings) return;
+    if (profileId === 'demo') {
+      if (resetManualHoldings) {
+        localStorage.removeItem(holdingsKey(profileId, selectedAccount));
+        localStorage.removeItem(targetsKey(profileId, selectedAccount));
+        localStorage.removeItem(cashTargetKey(profileId, selectedAccount));
+        setCashTarget(20);
+        setBudgetOverride(null);
+        setPortfolio(demoPortfolio);
+      }
+      return;
+    }
     if (resetManualHoldings) {
       localStorage.removeItem(holdingsKey(profileId, selectedAccount));
       setResettingHoldings(true);
@@ -455,22 +502,23 @@ export default function App() {
   const displayedPortfolio = portfolio ?? { positions: [], cash: 0 };
   const currentPortfolio = portfolios.find((item) => item.profileId === profileId && item.accountNo === selectedAccount);
 
-  return <div className="app-shell">
+  return <div className={`app-shell${sidebarCollapsed ? ' sidebar-collapsed' : ''}`}>
     <aside className={`sidebar ${mobileOpen ? 'mobile-open' : ''}`}>
-      <div className="brand"><span className="brand-mark"><Activity size={21}/></span><span>easy<span>stock</span></span></div>
+      <div className="sidebar-brand-row"><div className="brand"><span className="brand-mark"><Activity size={21}/></span><span>easy<span>stock</span></span></div></div>
       <div className="workspace-label">WORKSPACE</div>
-      <button className={`nav-item ${activeSection === 'dashboard' ? 'active' : ''}`} aria-expanded={expandedMenu === 'dashboard'} onClick={() => { setActiveSection('dashboard'); setExpandedMenu((current) => current === 'dashboard' ? null : 'dashboard'); void openRecentPortfolio(); setMobileOpen(false); }}><LayoutDashboard size={18}/> 대시보드</button>
+      <button className={`nav-item ${activeSection === 'dashboard' ? 'active' : ''}`} title="대시보드" aria-expanded={expandedMenu === 'dashboard'} onClick={() => { setActiveSection('dashboard'); setExpandedMenu((current) => current === 'dashboard' ? null : 'dashboard'); void openRecentPortfolio(); setMobileOpen(false); }}><LayoutDashboard size={18}/><span className="nav-label">대시보드</span></button>
       {expandedMenu === 'dashboard' && <div className="account-submenu">{portfolios.filter((item) => connections.some((connection) => connection.id === item.profileId)).map((item) => { const connection = connections.find((candidate) => candidate.id === item.profileId); const selected = item.profileId === profileId && item.accountNo === selectedAccount; return <button className={`account-submenu-item${selected ? ' selected' : ''}`} key={`${item.profileId}:${item.accountNo}`} title={item.name} onClick={() => connection && openPortfolio(connection, item.accountNo)}><WalletCards size={14}/><span>{item.name}</span></button>; })}</div>}
-      <button className={`nav-item ${activeSection === 'lab' ? 'active' : ''}`} aria-expanded={expandedMenu === 'lab'} onClick={() => { setActiveSection('lab'); setExpandedMenu((current) => current === 'lab' ? null : 'lab'); setMobileOpen(false); }}><FlaskConical size={18}/> 연구실</button>
+      <button className={`nav-item ${activeSection === 'lab' ? 'active' : ''}`} title="연구실" aria-expanded={expandedMenu === 'lab'} onClick={() => { setActiveSection('lab'); setExpandedMenu((current) => current === 'lab' ? null : 'lab'); setMobileOpen(false); }}><FlaskConical size={18}/><span className="nav-label">연구실</span></button>
       {expandedMenu === 'lab' && <div className="account-submenu research-sidebar-submenu">{researchPortfolios.map((item) => <button className={`account-submenu-item${item.id === activeResearchId ? ' selected' : ''}`} key={item.id} title={item.name} onClick={() => openResearchPortfolio(item.id)}><FlaskConical size={14}/><span>{item.name}</span></button>)}<button className="account-submenu-item research-sidebar-add" onClick={createResearchPortfolio}><Plus size={14}/><span>새 포트폴리오</span></button></div>}
-      <button className="nav-item inactive-feature-button" title="아직 사용할 수 없는 기능입니다."><Activity size={18}/> 거래 내역</button>
-      <div className="sidebar-bottom"><button className="nav-item inactive-feature-button" title="아직 사용할 수 없는 기능입니다."><CircleHelp size={18}/> 도움말</button><button className="nav-item inactive-feature-button" title="아직 사용할 수 없는 기능입니다."><Settings2 size={18}/> 설정</button></div>
+      <button className="nav-item inactive-feature-button" title="거래 내역"><Activity size={18}/><span className="nav-label">거래 내역</span></button>
+      <div className="sidebar-bottom"><button className="nav-item inactive-feature-button" title="도움말"><CircleHelp size={18}/><span className="nav-label">도움말</span></button><button className="nav-item inactive-feature-button" title="설정"><Settings2 size={18}/><span className="nav-label">설정</span></button></div>
     </aside>
     <main className="main-area">
-      <header className="topbar"><button className="mobile-menu" onClick={() => setMobileOpen(!mobileOpen)}><Menu/></button><div className="breadcrumb">내 자산 <span>/</span> <b>{activeSection === 'lab' ? '연구실' : '포트폴리오'}</b></div><div className="top-actions"><span className="market-status"><i/> NH 연결</span><button className="icon-button inactive-feature-button" title="아직 사용할 수 없는 기능입니다." aria-label="검색 기능 준비 중"><Search size={18}/></button><button className="icon-button notification inactive-feature-button" title="아직 사용할 수 없는 기능입니다." aria-label="알림 기능 준비 중"><Bell size={18}/><i/></button><button className="lobby-switch" onClick={() => setProfileId('')}>포트폴리오 추가</button></div></header>
+      <header className="topbar"><div className="topbar-leading"><button className="mobile-menu" aria-label="메뉴 열기" onClick={() => setMobileOpen(!mobileOpen)}><Menu/></button><button className={`sidebar-collapse-toggle${sidebarCollapsed ? ' is-collapsed' : ''}`} type="button" aria-label={sidebarCollapsed ? '사이드 메뉴 펼치기' : '사이드 메뉴 접기'} title={sidebarCollapsed ? '사이드 메뉴 펼치기' : '사이드 메뉴 접기'} onClick={() => { const next = !sidebarCollapsed; setSidebarCollapsed(next); localStorage.setItem('easystock.sidebarCollapsed', String(next)); if (next) setExpandedMenu(null); }}><ChevronLeft size={17}/></button><div className="breadcrumb">내 자산 <span>/</span> <b>{activeSection === 'lab' ? '연구실' : '포트폴리오'}</b></div></div><div className="top-actions"><span className="market-status"><i/> NH 연결</span><button className="icon-button inactive-feature-button" title="아직 사용할 수 없는 기능입니다." aria-label="검색 기능 준비 중"><Search size={18}/></button><button className="icon-button notification inactive-feature-button" title="아직 사용할 수 없는 기능입니다." aria-label="알림 기능 준비 중"><Bell size={18}/><i/></button><button className="lobby-switch" onClick={() => setProfileId('')}>포트폴리오 추가</button></div></header>
       <div className="content">
         {activeSection === 'lab' ? <ResearchLab key={activeResearchId} profileId={profileId} dashboardPositions={displayedPortfolio.positions} dashboardLoaded={portfolioLoadedFor === `${profileId}:${selectedAccount}`} /> : <>
-        <div className="portfolio-title-row">{editingPortfolioName ? <input className="portfolio-title-input" aria-label="포트폴리오 이름" autoFocus maxLength={30} value={portfolioNameDraft} onChange={(event) => setPortfolioNameDraft(event.target.value)} onBlur={() => savePortfolioName(portfolioNameDraft)} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); if (event.key === 'Escape') { setPortfolioNameDraft(currentPortfolio?.name ?? '내 포트폴리오'); setEditingPortfolioName(false); } }}/> : <><h1>{currentPortfolio?.name ?? '내 포트폴리오'}</h1><button className="portfolio-title-edit" type="button" aria-label="포트폴리오 이름 수정" title="포트폴리오 이름 수정" onClick={() => { setPortfolioNameDraft(currentPortfolio?.name ?? '내 포트폴리오'); setEditingPortfolioName(true); }}><Pencil size={15}/></button><button className="portfolio-title-delete" type="button" aria-label="포트폴리오 삭제" title="포트폴리오 삭제" onClick={deleteCurrentPortfolio}><Trash2 size={15}/></button></>}</div>
+        {DEMO_MODE && <div className="demo-banner"><b>데모 모드</b> 가상 잔고입니다. 실제 계좌 조회나 주문은 수행하지 않습니다. <button type="button" onClick={() => { window.location.href = window.location.pathname; }}>데모 종료</button></div>}
+        <div className="portfolio-title-row">{editingPortfolioName ? <input className="portfolio-title-input" aria-label="포트폴리오 이름" autoFocus maxLength={30} value={portfolioNameDraft} onChange={(event) => setPortfolioNameDraft(event.target.value)} onBlur={() => savePortfolioName(portfolioNameDraft)} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); if (event.key === 'Escape') { setPortfolioNameDraft(currentPortfolio?.name ?? '내 포트폴리오'); setEditingPortfolioName(false); } }}/> : <><h1>{currentPortfolio?.name ?? (DEMO_MODE ? 'EasyStock 체험 포트폴리오' : '내 포트폴리오')}</h1>{!DEMO_MODE && <><button className="portfolio-title-edit" type="button" aria-label="포트폴리오 이름 수정" title="포트폴리오 이름 수정" onClick={() => { setPortfolioNameDraft(currentPortfolio?.name ?? '내 포트폴리오'); setEditingPortfolioName(true); }}><Pencil size={15}/></button><button className="portfolio-title-delete" type="button" aria-label="포트폴리오 삭제" title="포트폴리오 삭제" onClick={deleteCurrentPortfolio}><Trash2 size={15}/></button></>}</>}</div>
         <section className="stat-grid">
           <article className="card stat-card"><div className="stat-top"><span>예산</span><button className="budget-edit-button" type="button" aria-label="예산 수정" title="예산 수정" onClick={() => setBudgetModalOpen(true)}><Pencil size={15}/></button></div><strong>{money(budgetAmount)}</strong><div className="stat-foot"><span className="muted">예산은 직접 수정할 수 있습니다</span></div></article>
           <article className="card stat-card"><div className="stat-top"><span>총 평가 손익</span><span className="stat-symbol green">↗</span></div><strong className={stats.profit >= 0 ? 'positive' : 'negative'}>{stats.profit >= 0 ? '+' : ''}{money(stats.profit)}</strong><div className="stat-foot"><span className={stats.returnRate >= 0 ? 'positive' : 'negative'}>{pct(stats.returnRate)}</span><span className="muted">보유 종목 기준</span></div></article>
@@ -478,20 +526,20 @@ export default function App() {
         </section>
         <div className="dashboard-layout">
           <div className="dashboard-main">
-            <PieChartSection positions={displayedPortfolio.positions} cash={displayedPortfolio.cash}/>
+            <PieChartSection positions={displayedPortfolio.positions} cash={displayedPortfolio.cash} cashTarget={cashTarget}/>
           </div>
-          <RightSlidePanel cash={displayedPortfolio.cash} budget={stats.total} onRebalance={() => setModal(true)}/>
+          <RightSlidePanel cash={displayedPortfolio.cash} budget={budgetAmount} totalWeight={totalWeight} maxBudget={stats.total} orderType={orderType} onOrderTypeChange={setOrderType} onRebalance={() => setModal(true)}/>
         </div>
         <section className="card holdings-card">
-          <div className="card-heading holdings-heading"><div><h3>보유 종목</h3><p>총 {displayedPortfolio.positions.length}개 종목 · 실계좌 + 계획 종목</p></div><div className="holdings-actions"><button className="filter-button" type="button" onClick={() => void refreshPortfolio()} disabled={refreshing || resettingHoldings} title="현재가와 변동 주수 새로고침"><RotateCw size={15} className={refreshing ? 'spin' : ''}/> {refreshing ? '갱신 중…' : '새로고침'}</button><button className="filter-button" type="button" onClick={() => void refreshPortfolio(true)} disabled={refreshing || resettingHoldings} title="수동 입력값을 지우고 계좌 잔고로 되돌리기"><RotateCw size={15} className={resettingHoldings ? 'spin' : ''}/> {resettingHoldings ? '되돌리는 중…' : '계좌 값으로 되돌리기'}</button></div></div>
-          <PortfolioTable positions={displayedPortfolio.positions} total={stats.total} budget={budgetAmount} onAdd={() => setAddStockOpen(true)} onRemove={removeFromPortfolio} onTargetWeightChange={updateTargetWeight} onHoldingChange={updateHolding} onMove={movePosition}/>
+          <div className="card-heading holdings-heading"><div><h3>보유 종목</h3><p>총 {displayedPortfolio.positions.length}개 종목 · 현금 포함</p></div><div className="holdings-actions"><button className="filter-button" type="button" onClick={() => void refreshPortfolio()} disabled={refreshing || resettingHoldings} title="현재가와 변동 주수 새로고침"><RotateCw size={15} className={refreshing ? 'spin' : ''}/> {refreshing ? '갱신 중…' : '새로고침'}</button><button className="filter-button" type="button" onClick={() => void refreshPortfolio(true)} disabled={refreshing || resettingHoldings} title="수동 입력값을 지우고 계좌 잔고로 되돌리기"><RotateCw size={15} className={resettingHoldings ? 'spin' : ''}/> {resettingHoldings ? '되돌리는 중…' : '계좌 값으로 되돌리기'}</button></div></div>
+          <PortfolioTable positions={displayedPortfolio.positions} total={stats.total} budget={budgetAmount} cash={displayedPortfolio.cash} cashTarget={cashTarget} onCashTargetChange={changeCashTarget} onAdd={() => setAddStockOpen(true)} onRemove={removeFromPortfolio} onTargetWeightChange={updateTargetWeight} onHoldingChange={updateHolding} onMove={movePosition}/>
           <div className="table-footer">계좌 <b>{selectedAccount}</b></div>
         </section>
-        <footer className="disclaimer">잔고 조회 전용입니다. 목표 비중을 저장하는 기능과 실제 주문 전송은 아직 연결되지 않았습니다.</footer>
+        <footer className="disclaimer">목표 비중과 주문 수량을 확인한 뒤 신중하게 진행해 주세요. 주문 전송은 이 MVP에서 제공하지 않습니다.</footer>
         </>}
       </div>
     </main>
-    {modal && <RebalanceModal positions={displayedPortfolio.positions} total={budgetAmount} onClose={() => setModal(false)}/>} 
+    {modal && <RebalanceModal positions={displayedPortfolio.positions} total={budgetAmount} cash={displayedPortfolio.cash} cashTarget={cashTarget} orderType={orderType} onClose={() => setModal(false)}/>}
     {budgetModalOpen && <BudgetModal value={budgetAmount} onClose={() => setBudgetModalOpen(false)} onSave={saveBudget}/>}
     {addStockOpen && <AddStockModal profileId={profileId} positions={displayedPortfolio.positions} onClose={() => setAddStockOpen(false)} onAdd={addPlannedPosition}/>}
   </div>;

@@ -9,6 +9,6 @@ export function calculateShareChange(position: Position, budget: number): number
   const difference = targetValue - currentValue;
 
   if (difference > 0) return Math.floor(difference / price);
-  if (difference < 0) return -Math.ceil(Math.abs(difference) / price);
+  if (difference < 0) return -Math.min(position.quantity, Math.ceil(Math.abs(difference) / price));
   return 0;
 }

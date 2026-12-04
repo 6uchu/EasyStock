@@ -5,7 +5,7 @@ import { money } from '../../utils/formatters';
 export function BudgetModal({ value, onClose, onSave, subject = '예산' }: { value: number; onClose: () => void; onSave: (value: number) => void; subject?: string }) {
   const [budget, setBudget] = useState(Math.round(value).toLocaleString('en-US'));
   const [adjustment, setAdjustment] = useState('');
-  const amountValue = (formatted: string) => Number(formatted.replaceAll(',', ''));
+  const amountValue = (formatted: string) => Number(formatted.replace(/,/g, ''));
   const handleAmountInput = (event: ChangeEvent<HTMLInputElement>, setter: (value: string) => void) => {
     const input = event.currentTarget;
     const caret = input.selectionStart ?? input.value.length;
